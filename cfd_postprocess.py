@@ -293,47 +293,15 @@ def main(domain: Domain = Domain(), solid: Optional[Solid] = None, fluid: Option
             ns.u = ns.urel
             ns.DuDt_i = '∇_j(u_i) u_j'
 
-        ns.p = topo['fluid'].field('p', btype='std', degree=1) * fluid.viscosity * fluid.velocity / domain.cylinder_radius
+        ns.p = topo['fluid'].field('p', btype='std', degree=1) * fluid.viscosity * Umean / W
         ns.σ_ij = 'μf (∇_j(u_i) + ∇_i(u_j)) - p δ_ij' # fluid stress tensor
 
-        # ------------------------------------------------------------
-        # Dimensionless strain rate along centreline
-        # epsdot = ∂u_y / ∂y
-        # epsdot_nd = epsdot / (Umean / w)
-        # ------------------------------------------------------------
-        ns.channelwidth = domain.channel_height
-
-        # With the current inlet profile:
-        # uin = fluid.velocity * (1 - (2y/H)^2)
-        # fluid.velocity is the maximum velocity, so Umean = 2/3 Umax.
-        ns.Umean = 2 * fluid.velocity / 3
-
-        ns.epsdot = '∇_1(u_1)'
-        ns.epsdotnd = 'epsdot channelwidth / Umean'
 
         ns.uxx = '∇_0(u_0)'
         ns.uxy = '∇_1(u_0)'
         ns.uyx = '∇_0(u_1)'
         ns.uyy = '∇_1(u_1)'
         
-        ns.Dxx = 'uxx'
-        ns.Dyy = 'uyy'
-        ns.Dxy = '.5 (uxy + uyx)'
-
-        ns.Wxy = '.5 (uxy - uyx)'
-
-        ns.Dmag = 'sqrt(2 (Dxx^2 + Dyy^2 + 2 Dxy^2))'
-        ns.Wmag = 'sqrt(4 Wxy^2)'
-        
-        # Dimensionless strain-rate magnitude:
-        # ||D||* = (w/Umean) sqrt(2 D:D)
-        # ns.Dmagnd = 'Dmag channelwidth / Umean'
-
-        ns.epsflow = 1e-30 * fluid.velocity / domain.cylinder_radius
-
-        ns.Delta = '(Dmag - Wmag) / (Dmag + Wmag + epsflow)'
-
-
         # Project Poiseuille inflow at inlet (exact because of quadratic
         # velocity basis), parallel outflow at outlet, and no-slip conditions
         # for the relative velocity at the remaining boundaries.
@@ -344,7 +312,7 @@ def main(domain: Domain = Domain(), solid: Optional[Solid] = None, fluid: Option
         
 
         ns.uin = fluid.velocity * (1 - (2*y/H)**2)
-        sqr = topo['fluid'].boundary['wall,cylinder'].integral('urel_k urel_k dSref' @ ns, degree=4) / (domain.cylinder_radius * fluid.velocity**2)
+        sqr = topo['fluid'].boundary['wall'].integral('urel_k urel_k dSref' @ ns, degree=4) / (domain.cylinder_radius * fluid.velocity**2)
         sqr += (topo['fluid'].boundary['inlet1'].integral('(urel_0 - uin)^2 dSref' @ ns, degree=4)/ (domain.cylinder_radius * fluid.velocity**2))
         sqr += (topo['fluid'].boundary['inlet2'].integral('(urel_0 + uin)^2 dSref' @ ns, degree=4)/ (domain.cylinder_radius * fluid.velocity**2))
         sqr += (topo['fluid'].boundary['inlet1,inlet2'].integral('urel_1^2 dSref' @ ns, degree=4)/ (domain.cylinder_radius * fluid.velocity**2))
