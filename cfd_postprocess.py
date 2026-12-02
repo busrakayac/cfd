@@ -12,6 +12,7 @@ from pathlib import Path
 import treelog as log
 import numpy
 import matplotlib.pyplot as plt
+import os
 
 
 @dataclass
@@ -173,7 +174,7 @@ class Dynamic:
         return D['a0δt'] / self.timestep
 
 
-def main(domain: Domain = Domain(), solid: Optional[Solid] = None, fluid: Optional[Fluid] = Fluid(), dynamic: Optional[Dynamic] = Dynamic()):
+def main(domain: Domain = Domain(), solid: Optional[Solid] = None, fluid: Optional[Fluid] = Fluid(), dynamic: Optional[Dynamic] = None):
     '''Turek Hron benchmark problem
 
     This is a monolythic ALE (Arbitrary Lagrangian Eulerian) implementation of
@@ -184,9 +185,13 @@ def main(domain: Domain = Domain(), solid: Optional[Solid] = None, fluid: Option
     freely defined variants thereof.'''
 
     assert solid or fluid, 'nothing to compute'
+    Re_target = float(os.environ.get('RE_TARGET', '10'))
+    Umean = 2 * fluid.velocity / 3
+    W = domain.channel_height
+    fluid.viscosity = fluid.density * Umean * W / Re_target
 
     if fluid:
-        log.info('Re:', fluid.reynolds(2 * domain.cylinder_radius))
+        log.info('Re:', fluid.density * Umean * W / fluid.viscosity)
         if solid:
             log.info('Ae:', solid.young() / fluid.density / fluid.velocity**2)
             log.info('β:',  solid.density / fluid.density)
@@ -378,56 +383,15 @@ def main(domain: Domain = Domain(), solid: Optional[Solid] = None, fluid: Option
         # Zero initial velocity
     args['u'] = numpy.zeros(function.arguments_for(res)['u'].shape)
 
-    u_bz = function.factor(bezier.bind(ns.u))
+    L_m = float(domain.channel_length / Length('1m'))
+    xline_m = numpy.linspace(-0.999 * L_m, 0.999 * L_m, 601)
+    xline_m[300] = 0.0
 
-    uxx_bz = function.factor(bezier.bind(ns.uxx))
-    uxy_bz = function.factor(bezier.bind(ns.uxy))
-    uyx_bz = function.factor(bezier.bind(ns.uyx))
-    uyy_bz = function.factor(bezier.bind(ns.uyy))
-    p_bz = function.factor(bezier.bind(ns.p)) 
-        
-    x_bz = function.factor(bezier.bind(ns.x))
-    #Dmagnd_bz = function.factor(bezier.bind(ns.Dmagnd))
+    centerline_points = numpy.column_stack([xline_m, numpy.zeros_like(xline_m)]) * Length('1m')
+    centerline_sample = topo['fluid'].locate(ns.x, centerline_points, tol=1e-6 * domain.elemsize)
 
-    if fluid:
-        # ------------------------------------------------------------
-        # Sampling points along the horizontal centreline y = 0
-        # excluding the particle region
-        # ------------------------------------------------------------
-        n_centerline = 600
-
-        L_m = float(domain.channel_length / 'm')
-        xline_m = numpy.linspace(-0.999 * L_m, 0.999 * L_m, n_centerline)
-        centerline_points_m = numpy.column_stack([
-            xline_m,
-            numpy.zeros_like(xline_m),
-        ])
-
-        centerline_points = centerline_points_m * Length('m')
-
-
-        centerline_sample = topo['fluid'].locate(
-            ns.xref,
-            centerline_points,
-            tol=1e-6 * domain.elemsize,
-        )
-
-        Re_value = float(fluid.reynolds(2 * domain.cylinder_radius))
-
-        diag_dir = Path('postprocessing') / f'Re_{Re_value:.0f}'
-        contour_dir = diag_dir / 'contours'
-        centerline_dir = diag_dir / 'centerline'
-
-        diag_dir.mkdir(parents=True, exist_ok=True)
-        contour_dir.mkdir(parents=True, exist_ok=True)
-        centerline_dir.mkdir(parents=True, exist_ok=True)
-
-        plot_every = 100
-
-        metric_time = []
-        metric_peak = []
-        metric_width50 = []
-        metric_integral = []  
+    diag_dir = Path('postprocessing')
+    diag_dir.mkdir(parents=True, exist_ok=True)
 
     trial = 'upd'[0 if fluid else 2:2 if not solid else 3]
     system = System(res, trial=list(trial), test=[t+'test' for t in trial])
@@ -445,114 +409,30 @@ def main(domain: Domain = Domain(), solid: Optional[Solid] = None, fluid: Option
                 cons['u'] = ucons * dynamic.ramp_up(t) # constrain inflow at end of time step
 
         args = system.solve(constrain=cons, arguments=args, tol=1e-9)
+    W_m = float(W / Length('1m'))
+    U_mps = float(Umean / Velocity('1m/s'))
 
-                # ------------------------------------------------------------
-        # Online CFD diagnostics
-        # ------------------------------------------------------------
-        if fluid and istep % plot_every == 10:
+    fields = [ns.x, ns.u, ns.uxx * W/Umean, ns.uxy * W/Umean, ns.uyx * W/Umean, ns.uyy * W/Umean]
 
-            x, u, uxx, uxy, uyx, uyy = function.eval([x_bz, u_bz, uxx_bz, uxy_bz, uyx_bz, uyy_bz], arguments=args)
+    for name, sample in [('flowfield', bezier), ('centerline', centerline_sample)]:
+        x, u, gxx, gxy, gyx, gyy = sample.eval(fields, arguments=args)
+        gradients = numpy.column_stack([gxx, gxy, gyx, gyy]) * U_mps/W_m
+        data = numpy.column_stack([x/Length('1m'), u/Velocity('1m/s'), gradients])
 
-            xplot = numpy.asarray(x / Length('1m'), dtype=float)
-            velmag = numpy.linalg.norm(u / Velocity('1m/s'), axis=1)
+        if name == 'centerline':
+            data = data[numpy.argsort(data[:, 0])]
 
-            dxx = uxx
-            dyy = uyy
-            dxy = 0.5 * (uxy + uyx)
+        numpy.savetxt(diag_dir / f'{name}.csv', data, delimiter=',', header='x,y,ux,uy,duxdx,duxdy,duydx,duydy', comments='')
 
-            Dmag_q = numpy.sqrt(2.0 * (dxx**2 + dyy**2 + 2.0 * dxy**2))
-            Dmagnd_q = Dmag_q * domain.channel_height / (2 * fluid.velocity / 3)
-            Dmagnd_plot = numpy.asarray(Dmagnd_q, dtype=float)
+    numpy.savetxt(diag_dir / 'triangles.csv', bezier.tri, fmt='%d', delimiter=',', header='i,j,k', comments='')
 
-            tplot = float(t / Time('1s'))
-            L = float(domain.channel_length / Length('1m'))
-            W = float(domain.channel_height / Length('1m'))
+    rho = float(fluid.density / Density('1kg/L')) * 1000
+    mu = float(fluid.viscosity / Viscosity('1Pa*s'))
+    t_s = float(t / Time('1s')) if dynamic else numpy.nan
 
-            # --------------------------------------------------------
-            # 1) Velocity magnitude contour
-            # --------------------------------------------------------
-            with export.mplfigure(str(contour_dir / f'velocity_{istep:05d}.jpg'), dpi=200) as fig:
-                ax = fig.add_subplot(111, xlabel='x [m]', ylabel='y [m]', title=f'Velocity magnitude, Re = {Re_value:.0f}, t = {tplot:.4g} s')
-                im = ax.tripcolor(*xplot.T, bezier.tri, velmag, shading='gouraud')
-                fig.colorbar(im, ax=ax, label='velocity [m/s]')
-                ax.set_aspect('equal')
-                ax.set_xlim(-L, L)
-                ax.set_ylim(-L, L)
+    numpy.savetxt(diag_dir / 'parameters.csv', [[Re_target, U_mps, W_m, rho, mu, t_s]], delimiter=',', header='Re,Umean,W,rho,mu,time', comments='')
 
-            # --------------------------------------------------------
-            # 2) Dimensionless strain-rate magnitude contour
-            # --------------------------------------------------------
-            with export.mplfigure(str(contour_dir / f'Dmagnd_{istep:05d}.jpg'), dpi=200) as fig:
-                ax = fig.add_subplot(111, xlabel='x [m]', ylabel='y [m]', title=fr'$\|D\|^*$, Re = {Re_value:.0f}, t = {tplot:.4g} s')
-                im = ax.tripcolor(*xplot.T, bezier.tri, Dmagnd_plot, shading='gouraud', vmin=0)
-                fig.colorbar(im, ax=ax, label=r'$\|D\|^*$')
-                ax.set_aspect('equal')
-                ax.set_xlim(-L, L)
-                ax.set_ylim(-L, L)
-
-            # --------------------------------------------------------
-            # 3) Centerline profile of epsdot*
-            # --------------------------------------------------------
-            xline, epsdot_nd_line = centerline_sample.eval([ns.x, ns.epsdotnd], arguments=args)
-
-            xline_plot = numpy.asarray(xline / Length('1m'), dtype=float)[:, 0]
-            epsdot_nd_plot = numpy.asarray(epsdot_nd_line, dtype=float)
-
-            xline_nd = xline_plot / W
-
-            order = numpy.argsort(xline_nd)
-            xline_nd = xline_nd[order]
-            epsdot_nd_plot = epsdot_nd_plot[order]
-
-            epsdot_pos = numpy.maximum(epsdot_nd_plot, 0.0)
-            peak = float(numpy.nanmax(epsdot_pos))
-
-            if peak > 0:
-                mask50 = epsdot_pos >= 0.5 * peak
-                width50 = float(xline_nd[mask50].max() - xline_nd[mask50].min())
-            else:
-                width50 = 0.0
-
-            integral = float(numpy.sum(0.5 * (epsdot_pos[1:] + epsdot_pos[:-1]) * numpy.diff(xline_nd)))
-
-            metric_time.append(tplot)
-            metric_peak.append(peak)
-            metric_width50.append(width50)
-            metric_integral.append(integral)
-
-            with export.mplfigure(str(centerline_dir / f'epsdotnd_centerline_{istep:05d}.jpg'), dpi=200) as fig:
-                ax = fig.add_subplot(111, xlabel=r'$x/w$', ylabel=r'$\partial u_y/\partial y /(U/w)$', title=fr'Centerline $\dot\epsilon^*$, Re = {Re_value:.0f}, t = {tplot:.4g} s')
-                ax.plot(xline_nd, epsdot_nd_plot, '-o', markersize=2)
-                ax.axhline(0.0, linestyle='--', linewidth=0.8)
-                if peak > 0:
-                    ax.axhline(0.5 * peak, linestyle=':', linewidth=0.8)
-                ax.grid(True)
-                ax.set_xlim(-L / W, L / W)
-
-            # --------------------------------------------------------
-            # 4) Running summary metrics
-            # --------------------------------------------------------
-            with export.mplfigure(str(diag_dir / 'running_summary_metrics.jpg'), dpi=200) as fig:
-                ax1 = fig.add_subplot(311)
-                ax1.plot(metric_time, metric_peak, '-o', markersize=3)
-                ax1.set_ylabel(r'$\max(\dot\epsilon^*)$')
-                ax1.set_title(f'Running CFD strain-rate metrics, Re = {Re_value:.0f}')
-                ax1.grid(True)
-
-                ax2 = fig.add_subplot(312)
-                ax2.plot(metric_time, metric_width50, '-o', markersize=3)
-                ax2.set_ylabel(r'Width at 50% peak [$x/w$]')
-                ax2.grid(True)
-
-                ax3 = fig.add_subplot(313)
-                ax3.plot(metric_time, metric_integral, '-o', markersize=3)
-                ax3.set_xlabel('time [s]')
-                ax3.set_ylabel(r'$\int \max(\dot\epsilon^*,0)\,d(x/w)$')
-                ax3.grid(True)
-
-                fig.tight_layout()
-
-            log.info(f'Re={Re_value:.0f}, step={istep}, t={tplot:.4g}s: peak={peak:.4e}, width50={width50:.4e}, integral={integral:.4e}')
+       
 
 if __name__ == '__main__':
           cli.choose(main)
