@@ -184,7 +184,8 @@ def main(domain: Domain = Domain(), solid: Optional[Solid] = None, fluid: Option
     CSM2 and CSM3, and all interaction tests FSI1, FSI2 and FSI3, as well as
     freely defined variants thereof.'''
 
-    assert solid or fluid, 'nothing to compute'
+    assert fluid is not None and solid is None, 'Particle-free CFD only'
+    assert numpy.isfinite(Re_target) and Re_target > 0
     Re_target = float(os.environ.get('RE_TARGET', '10'))
     Umean = 2 * fluid.velocity / 3
     W = domain.channel_height
