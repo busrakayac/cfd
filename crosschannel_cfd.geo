@@ -25,8 +25,7 @@ Point(9) = { W/2, L, 0, elemsize};
 Point(10) = {-W/2, L, 0, elemsize};
 Point(11) = {-W/2, W/2, 0, elemsize};
 Point(12) = {-L, W/2, 0, elemsize};
-Point(13) = {0, 0.0001, 0, 1.0};
-Point(14) = {0, -0.0001, 0, 1.0};
+
 
 // Lines
 Line(1) = {1,2};
@@ -45,10 +44,6 @@ Line(12) = {12,1};
 Line Loop(100) = {1,2,3,4,5,6,7,8,9,10,11,12};
 Plane Surface(200) = {100};
 
-// ======================================================
-// 2. CENTRAL SOLID DISK
-// ======================================================
-Disk(300) = {0.65,0.65,0,cylinder_radius};
 
 // ======================================================
 // 3. FLUID DOMAIN
@@ -63,10 +58,7 @@ _() = BooleanFragments{ Surface{300,400}; Point{A,B}; Delete; }{};
 // 4. BOUNDARY CLASSIFICATION
 // ======================================================
 
-bnd_fluid() = Abs(Boundary{ Surface{400}; });
-bnd_solid() = Abs(Boundary{ Surface{300}; });
-
-bnd_fluid -= bnd_solid();
+bnd_fluid() = Abs(Boundary{ Surface{200}; });
 
 inlet1() = {};
 inlet2() = {};
@@ -110,10 +102,8 @@ EndFor
 // 5. PHYSICAL GROUPS
 // ======================================================
 
-Physical Surface("fluid") = {400};
-Physical Surface("solid") = {300};
+Physical Surface("fluid") = {200};
 
-Physical Line("cylinder") = {bnd_solid()};
 Physical Line("inlet1") = {inlet1()};
 Physical Line("inlet2") = {inlet2()};
 Physical Line("outlet1") = {outlet1()};
