@@ -19,7 +19,7 @@ module load imkl/2025.1.0
 module load libGLU/9.0.2-GCCcore-11.3.0
 source ~/myenv/bin/activate
 
-BASE=/scratch-shared/20236379/Gao
+BASE=/scratch-shared/20236379/cfd
 
 # Reynolds number sweep
 RES=(0.1 1 10 40 80)
