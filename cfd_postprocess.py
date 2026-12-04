@@ -285,7 +285,7 @@ def main(domain: Domain = Domain(), solid: Optional[Solid] = None, fluid: Option
         # helps to impose the no slip condition on the elastic structure.
         # Furthermore, in ALE the material derivative convects only with this
         # relative component.
-        ns.urel = topo['fluid'].field('u', btype='std', degree=2, shape=(2,)) * fluid.velocity
+        ns.urel = topo['fluid'].field('u', btype='std', degree=3, shape=(2,)) * fluid.velocity
         if dynamic:
             ns.arel = dynamic.newmark_velo(ns.urel)
             ns.u_i = 'v_i + urel_i'
@@ -294,7 +294,7 @@ def main(domain: Domain = Domain(), solid: Optional[Solid] = None, fluid: Option
             ns.u = ns.urel
             ns.DuDt_i = '∇_j(u_i) u_j'
 
-        ns.p = topo['fluid'].field('p', btype='std', degree=1) * fluid.viscosity * Umean / W
+        ns.p = topo['fluid'].field('p', btype='std', degree=2) * fluid.viscosity * Umean / W
         ns.σ_ij = 'μf (∇_j(u_i) + ∇_i(u_j)) - p δ_ij' # fluid stress tensor
 
 
@@ -353,7 +353,7 @@ def main(domain: Domain = Domain(), solid: Optional[Solid] = None, fluid: Option
     args['u'] = numpy.zeros(function.arguments_for(res)['u'].shape)
 
     L_m = float(domain.channel_length / Length('1m'))
-    xline_m = numpy.linspace(-0.999 * L_m, 0.999 * L_m, 2001)
+    xline_m = numpy.linspace(-0.999 * L_m, 0.999 * L_m, 4001)
     xline_m[1000] = 0.0
 
     centerline_points = numpy.column_stack([xline_m, numpy.zeros_like(xline_m)]) * Length('1m')
