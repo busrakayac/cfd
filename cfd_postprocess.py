@@ -185,8 +185,8 @@ def main(domain: Domain = Domain(), solid: Optional[Solid] = None, fluid: Option
     freely defined variants thereof.'''
 
     assert fluid is not None and solid is None, 'Particle-free CFD only'
-    assert numpy.isfinite(Re_target) and Re_target > 0
     Re_target = float(os.environ.get('RE_TARGET', '10'))
+    assert numpy.isfinite(Re_target) and Re_target > 0
     Umean = 2 * fluid.velocity / 3
     W = domain.channel_height
     fluid.viscosity = fluid.density * Umean * W / Re_target
