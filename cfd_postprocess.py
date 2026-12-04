@@ -25,7 +25,7 @@ class Domain:
     channel_height: Length = Length('0.0004m')
     cylinder_radius: Length = Length('0.00003m')
     
-    elemsize: Length = Length('0.00002m')
+    elemsize: Length = Length('0.000005m')
     coarsening: float = 5.
 
     def generate_mesh(self):
@@ -199,7 +199,7 @@ def main(domain: Domain = Domain(), solid: Optional[Solid] = None, fluid: Option
 
     topo, geom = domain.generate_mesh()
 
-    bezier = topo['fluid'].sample('bezier', 3)
+    bezier = topo['fluid'].sample('bezier', 5)
     #bezier = bezier.subset(bezier.eval(geom[0]) < 2.2*domain.channel_height)
     #bbezier = topo['fluid'].boundary['cylinder'].sample('bezier', 3)
 
@@ -353,8 +353,8 @@ def main(domain: Domain = Domain(), solid: Optional[Solid] = None, fluid: Option
     args['u'] = numpy.zeros(function.arguments_for(res)['u'].shape)
 
     L_m = float(domain.channel_length / Length('1m'))
-    xline_m = numpy.linspace(-0.999 * L_m, 0.999 * L_m, 601)
-    xline_m[300] = 0.0
+    xline_m = numpy.linspace(-0.999 * L_m, 0.999 * L_m, 2001)
+    xline_m[1000] = 0.0
 
     centerline_points = numpy.column_stack([xline_m, numpy.zeros_like(xline_m)]) * Length('1m')
     centerline_sample = topo['fluid'].locate(ns.x, centerline_points, tol=1e-6 * domain.elemsize)
