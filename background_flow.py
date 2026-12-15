@@ -68,7 +68,7 @@ class Solid:
 
     density: Density = Density('1kg/L')
     poisson_ratio: float = .4
-    shear_modulus: Pressure = Pressure('.5MPa')
+    shear_modulus: Pressure = Pressure('0.0015625MPa')
     gravity: Acceleration = Acceleration('0m/s2')
 
     def lame_parameters(self):
@@ -86,24 +86,23 @@ class Solid:
 class Fluid:
     '''Parameters for the fluid problem.'''
 
-    density: Density = Density('10kg/L')
-    viscosity: Viscosity = Viscosity('0.05Pa*s')
-    velocity: Velocity = Velocity('0.0833m/s')
+    density: Density = Density('1kg/L')
+    viscosity: Viscosity = Viscosity('0.0052704Pa*s')
+    velocity: Velocity = Velocity('1.581134m/s')
 
     def reynolds(self, reference_length):
         'Return Reynolds number for given reference length'
-
-        return self.density * self.velocity * reference_length / self.viscosity
+        return self.density * (2 * self.velocity / 3) * reference_length / self.viscosity
 
 
 @dataclass
 class Dynamic:
     '''Parameters relating to time dependence.'''
 
-    timestep: Time = Time('1ms') # simulation time step size
-    endtime: Time = Time('2s') # total duration of the simulation
-    init: Time = Time('2s') # duration of the ramp-up phase
-    window: Time = Time('1s') # sliding window length for time series plots
+    timestep: Time = Time('0.01ms') # simulation time step size
+    endtime: Time = Time('15ms') # total duration of the simulation
+    init: Time = Time('2ms') # duration of the ramp-up phase
+    window: Time = Time('5ms') # sliding window length for time series plots
     gamma: float = .5
     beta: float = .25
 
@@ -174,7 +173,7 @@ class Dynamic:
         return D['a0δt'] / self.timestep
 
 
-def main(domain: Domain = Domain(), solid: Optional[Solid] = None, fluid: Optional[Fluid] = Fluid(), dynamic: Optional[Dynamic] = None):
+def main(domain: Domain = Domain(), solid: Optional[Solid] = None, fluid: Optional[Fluid] = Fluid(), dynamic: Optional[Dynamic] = Dynamic()):
     '''Turek Hron benchmark problem
 
     This is a monolythic ALE (Arbitrary Lagrangian Eulerian) implementation of
@@ -185,7 +184,7 @@ def main(domain: Domain = Domain(), solid: Optional[Solid] = None, fluid: Option
     freely defined variants thereof.'''
 
     assert fluid is not None and solid is None, 'Particle-free CFD only'
-    Re_target = float(os.environ.get('RE_TARGET', '10'))
+    Re_target = float(os.environ.get('RE_TARGET', '80'))
     assert numpy.isfinite(Re_target) and Re_target > 0
     Umean = 2 * fluid.velocity / 3
     W = domain.channel_height
@@ -350,11 +349,11 @@ def main(domain: Domain = Domain(), solid: Optional[Solid] = None, fluid: Option
         #F = topo['fluid'].integral('-(∇_j(λ) σ_ij + λ ρf DuDt_i) dV' @ ns, degree=4)
 
         # Zero initial velocity
-    args['u'] = numpy.zeros(function.arguments_for(res)['u'].shape)
+    rng = numpy.random.default_rng(0)
+    args['u'] = 1e-3 * rng.standard_normal(function.arguments_for(res)['u'].shape)
 
     L_m = float(domain.channel_length / Length('1m'))
     xline_m = numpy.linspace(-0.999 * L_m, 0.999 * L_m, 4001)
-    xline_m[1000] = 0.0
 
     centerline_points = numpy.column_stack([xline_m, numpy.zeros_like(xline_m)]) * Length('1m')
     centerline_sample = topo['fluid'].locate(ns.x, centerline_points, tol=1e-6 * domain.elemsize)
@@ -368,6 +367,9 @@ def main(domain: Domain = Domain(), solid: Optional[Solid] = None, fluid: Option
 
     #for t in log.iter.fraction('timestep', dynamic.times) if dynamic else [Time.wrap(float('inf'))]:
     time_iterator  = log.iter.fraction('timestep', dynamic.times) if dynamic else [Time.wrap(float('inf'))]
+    tconv = W / Umean
+    probe = topo['fluid'].locate(ns.x, numpy.array([[0., 0.]]) * Length('1m'), tol=1e-6 * domain.elemsize)
+    history = []
     for istep, t in enumerate(time_iterator, start=1):
 
         if dynamic:
@@ -378,6 +380,10 @@ def main(domain: Domain = Domain(), solid: Optional[Solid] = None, fluid: Option
                 cons['u'] = ucons * dynamic.ramp_up(t) # constrain inflow at end of time step
 
         args = system.solve(constrain=cons, arguments=args, tol=1e-9)
+        u0 = probe.eval(ns.u / Umean, arguments=args)[0]
+        e0 = probe.eval(ns.uxx * W / Umean, arguments=args)[0]
+        history.append([t / tconv, u0[0], u0[1], e0])
+    numpy.savetxt(diag_dir / 'probe_history.csv', numpy.array(history, dtype=float), delimiter=',', header='tU/W,ux/U,uy/U,dudx*W/U', comments='')
     W_m = float(W / Length('1m'))
     U_mps = float(Umean / Velocity('1m/s'))
 
